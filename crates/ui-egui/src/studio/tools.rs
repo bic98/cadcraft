@@ -822,6 +822,7 @@ mod tests {
     use super::*;
     use crate::studio::Link;
     use cadcraft_engine::Session;
+    use std::collections::BTreeSet;
 
     fn app() -> CadApp {
         let mut app = CadApp::new(Session::empty(), crate::Services::default());
@@ -831,6 +832,118 @@ mod tests {
 
     fn tool(app: &mut CadApp, name: &str, parameters: Value) -> Result<Value, String> {
         call(app, &egui::Context::default(), &json!({ "name": name, "parameters": parameters }))
+    }
+
+    /// PAULGA Studio's AutoCAD-family reads and writes, on a drawing of every kind its change checks
+    /// read (11-29). With `PAULGA_CONTRACT_OUT` set, the answers are written there for Studio's own
+    /// parsers to read back (its `paulga_cad_contract` test).
+    #[test]
+    fn studios_autocad_family_tools_answer_as_the_plugin_does() {
+        let link = Link::new(true);
+        let mut app = app().with_studio(link.clone());
+        crate::studio::publish(&app);
+        // A new drawing is in inches; this one is drawn in millimetres, as Studio's plans are.
+        app.session.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+        let run = |app: &mut CadApp, command: &str, params: Value| app.run(command, params).unwrap();
+        run(&mut app, "line", json!({ "points": [[0, 0], [1000, 0]] }));
+        run(&mut app, "pline", json!({ "vertices": [[0, 0], [2000, 0], { "p": [2000, 1000], "bulge": 0.5 }, [0, 1000]], "closed": true }));
+        run(&mut app, "arc", json!({ "center": [5000, 0], "radius": 500, "start": 0, "end": 90 }));
+        run(&mut app, "circle", json!({ "center": [8000, 0], "radius": 300 }));
+        run(&mut app, "text", json!({ "at": [0, 3000], "text": "ROOM 101", "height": 250 }));
+        run(&mut app, "dimlinear", json!({ "p1": [0, -500], "p2": [2000, -500], "at": [1000, -900] }));
+        let square = run(&mut app, "line", json!({ "points": [[0, 0], [100, 0], [100, 100], [0, 100]], "closed": true }));
+        let _ = square;
+        let parts = tool(&mut app, "query-entities", json!({ "types": ["Line"], "limit": 5000 })).unwrap();
+        let square_handles: Vec<Value> = parts["rows"].as_array().unwrap().iter().skip(1).map(|r| r["handle"].clone()).collect();
+        run(&mut app, "block", json!({ "name": "CHAIR", "base": [0, 0], "handles": square_handles, "keep": "delete" }));
+        run(&mut app, "insert", json!({ "name": "CHAIR", "at": [10000, 0], "rotation": 30 }));
+
+        let caps = tool(&mut app, "get-capabilities", json!({})).unwrap();
+        assert_eq!(caps["supportsDocumentFence"], true);
+        assert!(caps["captureHandleScopeMaxHandles"].as_u64().unwrap() >= 5000);
+        let names: Vec<&str> = caps["operations"].as_array().unwrap().iter().map(|o| o["toolName"].as_str().unwrap()).collect();
+        for needed in ["get-selection", "query-entities", "capture-drawing-vector", "query-layers", "ensure-layer", "create-polyline", "delete-objects", "create-polylines"] {
+            assert!(names.contains(&needed), "{needed}");
+        }
+
+        let query = tool(&mut app, "query-entities", json!({ "boundsMinX": -100000, "boundsMinY": -100000, "boundsMaxX": 100000, "boundsMaxY": 100000, "boundsMode": "intersects", "limit": 5000, "offset": 0 })).unwrap();
+        let rows = query["rows"].as_array().unwrap();
+        let types: BTreeSet<&str> = rows.iter().map(|r| r["type"].as_str().unwrap()).collect();
+        assert_eq!(types, BTreeSet::from(["Arc", "BlockReference", "Circle", "Dimension", "Line", "Polyline", "Text"]), "{query}");
+        assert_eq!(query["totalMatched"], json!(rows.len()));
+        assert_eq!(query["truncated"], false);
+        assert_eq!(query["unitToMmScale"], 1.0);
+        assert!(rows.iter().all(|r| r["bbox"]["minX"].is_number() && r["lineweight"].is_number()), "{query}");
+        let block = rows.iter().find(|r| r["type"] == "BlockReference").unwrap();
+        assert_eq!(block["blockName"], "CHAIR");
+        assert!(block["attributes"].is_array());
+        let polyline = rows.iter().find(|r| r["type"] == "Polyline").unwrap();
+        assert_eq!(polyline["closed"], true);
+        assert!(polyline["areaMm2"].as_f64().unwrap() > 2_000_000.0, "a bulge adds area: {polyline}");
+        // A box that only touches the circle finds it when intersecting and not when inside.
+        let touch = json!({ "boundsMinX": 7900, "boundsMinY": -100, "boundsMaxX": 8100, "boundsMaxY": 100, "limit": 10 });
+        assert_eq!(tool(&mut app, "query-entities", touch.clone()).unwrap()["totalMatched"], 0);
+        let mut crossing = touch;
+        crossing["boundsMode"] = json!("intersects");
+        assert_eq!(tool(&mut app, "query-entities", crossing).unwrap()["totalMatched"], 1);
+        // The program's own filters keep their old answer.
+        assert!(tool(&mut app, "query-entities", json!({ "type": "line" })).unwrap()["entities"].is_array());
+
+        let handles: Vec<Value> = rows.iter().map(|r| r["handle"].clone()).collect();
+        let mut asked = handles.clone();
+        asked.push(json!("FFFFF"));
+        let capture = tool(&mut app, "capture-drawing-vector", json!({ "scope": "handles", "handles": asked, "includeSvg": false, "maxEntities": asked.len() })).unwrap();
+        let captured = capture["entities"].as_array().unwrap();
+        assert_eq!(captured.len(), handles.len());
+        assert_eq!(capture["summary"]["missingRequestedHandleCount"], 1);
+        assert_eq!(capture["units"], "Millimeters");
+        assert_eq!(capture["spaceMode"], "model_space");
+        let kinds: BTreeSet<&str> = captured.iter().map(|e| e["geometry"]["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, BTreeSet::from(["arc", "block_reference", "circle", "dimension", "line", "polyline", "text"]));
+        assert_eq!(capture["runtimeDocumentId"], query["runtimeDocumentId"]);
+
+        let layers = tool(&mut app, "query-layers", json!({ "counts": true })).unwrap();
+        assert!(layers["items"].as_array().unwrap().iter().any(|l| l["kind"] == "layer" && l["name"] == "0" && l["objectCount"].as_u64().unwrap() >= 7));
+
+        tool(&mut app, "select", json!({ "ids": handles })).unwrap();
+        let selection = tool(&mut app, "get-selection", json!({})).unwrap();
+        assert_eq!(selection["items"].as_array().unwrap().len(), handles.len());
+        assert_eq!(selection["unitToMmScale"], 1.0);
+        let survey = tool(&mut app, "export-plan-lines", json!({ "countOnly": true })).unwrap();
+        assert!(survey["total"].as_u64().unwrap() >= 5, "line, polyline, arc, circle and the block's four lines: {survey}");
+        let dir = std::env::temp_dir().join(format!("paulga-contract-{}", std::process::id()));
+        let bundle_path = dir.join("plan.json");
+        let exported = tool(&mut app, "export-plan-lines", json!({ "layers": ["0"], "bundleFilePath": bundle_path.to_string_lossy() })).unwrap();
+        let bundle: Value = serde_json::from_slice(&std::fs::read(&bundle_path).unwrap()).unwrap();
+        assert_eq!(bundle["units"], "mm");
+        assert_eq!(bundle["curves"].as_array().unwrap().len() as u64, exported["curveCount"].as_u64().unwrap());
+
+        assert_eq!(tool(&mut app, "ensure-layer", json!({ "layerName": "PAULGA-OUTLINE" })).unwrap()["created"], true);
+        assert_eq!(tool(&mut app, "create-layer", json!({ "name": "PAULGA-OUTLINE", "colorIndex": 3 })).unwrap()["created"], false);
+        tool(&mut app, "change-layer-color", json!({ "layers": ["PAULGA-OUTLINE"], "colorIndex": 3 })).unwrap();
+        let drawn = tool(
+            &mut app,
+            "create-polylines",
+            json!({ "layerName": "PAULGA-OUTLINE", "polylines": [
+                { "pointsMm": [{ "x": 0, "y": 0 }, { "x": 500, "y": 0 }, { "x": 500, "y": 500 }], "closed": true },
+                { "pointsMm": [{ "x": 0, "y": 600 }, { "x": 500, "y": 600 }], "closed": false, "bulges": [0.3, 0] }
+            ] }),
+        )
+        .unwrap();
+        let made: Vec<Value> = drawn["handles"].as_array().unwrap().clone();
+        assert_eq!(made.len(), 2);
+        let outline = tool(&mut app, "query-entities", json!({ "layers": ["PAULGA-OUTLINE"], "limit": 10 })).unwrap();
+        assert_eq!(outline["totalMatched"], 2);
+        assert_eq!(app.session.doc().unwrap().header.str("CLAYER", "0"), "0", "the current layer is left as it was");
+        let deleted = tool(&mut app, "delete-objects", json!({ "ids": [made[0].clone(), "FFFFF"] })).unwrap();
+        assert_eq!((deleted["deleted"].clone(), deleted["missingIds"].clone()), (json!(1), json!(["FFFFF"])));
+        tool(&mut app, "zoom-to-objects", json!({ "boundsMinX": 0, "boundsMinY": 0, "boundsMaxX": 2000, "boundsMaxY": 1000, "paddingPct": 5 })).unwrap();
+
+        if let Some(out) = std::env::var_os("PAULGA_CONTRACT_OUT") {
+            let dump = json!({ "capabilities": caps, "query": query, "capture": capture, "layers": layers, "selection": selection, "survey": survey });
+            std::fs::write(out, serde_json::to_vec_pretty(&dump).unwrap()).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

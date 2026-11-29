@@ -243,7 +243,8 @@ fn attributes(kind: &EntityKind) -> Option<(Vec<Value>, bool)> {
 
 /// The bounds Studio reads, in drawing units, or none for an entity that draws nothing.
 fn bounds(d: &Drawing, e: &Entity) -> Option<[f64; 4]> {
-    let b = cadcraft_doc::entity_bounds(d, e, cadcraft_doc::MAX_BLOCK_DEPTH);
+    // `depth` is how deep in blocks `e` sits: a top-level entity is 0.
+    let b = cadcraft_doc::entity_bounds(d, e, 0);
     (!b.is_empty() && b.min.x.is_finite() && b.min.y.is_finite() && b.max.x.is_finite() && b.max.y.is_finite())
         .then_some([b.min.x, b.min.y, b.max.x, b.max.y])
 }
