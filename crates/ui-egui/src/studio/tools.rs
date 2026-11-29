@@ -110,11 +110,23 @@ pub const TOOLS: &[Tool] = &[
     read(
         "export-plan-lines",
         "data",
-        "Model space's lines, polylines, arcs, circles, ellipses and splines on `layers` (into blocks too, layer 0 inside a block taking the reference's layer) written to `bundleFilePath` as a mesh bundle in millimetres, as the AutoCAD plugin's tool does.",
+        "Of the selection: the lines, polylines, arcs, circles, ellipses and splines on `layers` (into blocks too, layer 0 inside a block taking the reference's layer) written to `bundleFilePath` as a mesh bundle in millimetres; with `countOnly`, the lines each layer has. As the AutoCAD plugin's tool does.",
         &[
+            ("countOnly", "boolean", "Only count the selection's lines per layer (`layers` [{name, lines, visible}], `total`)."),
             ("layers", "array", "Layer names."),
             ("bundleFilePath", "string", "Where PAULGA Studio wants the bundle."),
             ("maxCurves", "integer", "Most lines (default 250,000); more fails with PLAN_LINES_TOO_MANY."),
+        ],
+    ),
+    change(
+        "import-topo-dxf",
+        "document",
+        "medium",
+        "Bring a DXF PAULGA Studio wrote (a plan tool's result) into the drawing it was made for, as one undo step.",
+        &[
+            ("dxfFilePath", "string", "The DXF."),
+            ("targetDocumentPath", "string", "The drawing it was made for (refused if another is open)."),
+            ("targetDocumentName", "string", "Its name, when it has no path."),
         ],
     ),
     change(
@@ -439,6 +451,7 @@ fn run(app: &mut CadApp, ctx: &egui::Context, name: &str, p: &Value) -> Result<V
         "query-layers" => super::dwg_compat::query_layers(app, p),
         "zoom-to-objects" => super::dwg_compat::zoom_to_objects(app, p),
         "export-plan-lines" => super::dwg_compat::export_plan_lines(app, p),
+        "import-topo-dxf" => super::dwg_compat::import_topo_dxf(app, p),
         "create-layer" => super::dwg_compat::create_layer(app, p),
         "ensure-layer" => super::dwg_compat::ensure_layer(app, p),
         "change-layer-color" => super::dwg_compat::change_layer_color(app, p),

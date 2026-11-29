@@ -825,11 +825,15 @@ fn sampled(kind: &EntityKind) -> Option<(Vec<(f64, f64, f64)>, bool)> {
 
 struct PlanLines<'a> {
     d: &'a Drawing,
-    layers: BTreeSet<String>,
+    /// The layers whose lines are taken; none with `count_only`, which counts every layer's.
+    layers: Option<BTreeSet<String>>,
     mm: f64,
     max: usize,
     curves: Vec<Value>,
     over: bool,
+    count_only: bool,
+    /// Lines per layer (lower-case key -> shown name, count), for `countOnly`.
+    counts: std::collections::BTreeMap<String, (String, u64)>,
 }
 
 impl<'a> PlanLines<'a> {
@@ -856,7 +860,14 @@ impl<'a> PlanLines<'a> {
                 }
                 continue;
             }
-            if !self.layers.contains(&layer.to_ascii_lowercase()) {
+            if self.layers.as_ref().is_some_and(|wanted| !wanted.contains(&layer.to_ascii_lowercase())) {
+                continue;
+            }
+            if self.count_only {
+                if sampled(&e.kind).is_some() {
+                    let entry = self.counts.entry(layer.to_ascii_lowercase()).or_insert_with(|| (layer.clone(), 0));
+                    entry.1 += 1;
+                }
                 continue;
             }
             let mut kind = e.kind.clone();
@@ -882,20 +893,52 @@ impl<'a> PlanLines<'a> {
     }
 }
 
-/// `export-plan-lines` {layers, bundleFilePath, maxCurves}: model space's lines, polylines, arcs,
-/// circles, ellipses and splines on those layers, into blocks too, as a mesh bundle in mm.
+/// `export-plan-lines` {layers, bundleFilePath, maxCurves} | {countOnly}: of what is selected, the
+/// lines, polylines, arcs, circles, ellipses and splines on those layers, into blocks too, as a mesh
+/// bundle in mm; with `countOnly`, how many lines each layer of the selection has (`layers`
+/// [{name, lines, visible}], `total`), as the AutoCAD plugin's tool answers the plan survey.
 pub fn export_plan_lines(app: &mut CadApp, p: &Value) -> Result<Value, String> {
+    let count_only = p.get("countOnly").and_then(Value::as_bool) == Some(true);
     let layers: BTreeSet<String> = p.get("layers").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect();
-    if layers.is_empty() {
+    if !count_only && layers.is_empty() {
         return Err("export-plan-lines needs `layers`".into());
     }
-    let path = p.get("bundleFilePath").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("export-plan-lines needs `bundleFilePath`")?.to_string();
+    let path = if count_only {
+        String::new()
+    } else {
+        p.get("bundleFilePath").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("export-plan-lines needs `bundleFilePath`")?.to_string()
+    };
     let max = p.get("maxCurves").and_then(Value::as_u64).unwrap_or(250_000).clamp(1, 1_000_000) as usize;
     let name = document_name(app);
     let state = app.session.state().map_err(|e| e.to_string())?;
     let d = &state.doc;
-    let mut lines = PlanLines { d, layers, mm: units(d).0, max, curves: Vec::new(), over: false };
-    lines.walk(d.model.iter(), cadcraft_geom::Mat3::IDENTITY, None, 0, "");
+    let picked: Vec<&std::sync::Arc<Entity>> = state.selection.iter().filter_map(|h| d.model.get(*h)).collect();
+    if picked.is_empty() {
+        return Err("NO_SELECTION: nothing is selected in PAULGA CAD's model space; select the plan first".into());
+    }
+    let mut lines = PlanLines {
+        d,
+        layers: (!count_only).then_some(layers),
+        mm: units(d).0,
+        max,
+        curves: Vec::new(),
+        over: false,
+        count_only,
+        counts: std::collections::BTreeMap::new(),
+    };
+    lines.walk(picked.into_iter(), cadcraft_geom::Mat3::IDENTITY, None, 0, "");
+    if count_only {
+        let rows: Vec<Value> = lines
+            .counts
+            .values()
+            .map(|(layer, n)| {
+                let visible = d.layer(layer).is_none_or(|l| l.on && !l.frozen);
+                json!({ "name": layer, "lines": n, "visible": visible })
+            })
+            .collect();
+        let total: u64 = lines.counts.values().map(|(_, n)| n).sum();
+        return Ok(json!({ "layers": rows, "total": total }));
+    }
     if lines.over {
         return Err(format!("PLAN_LINES_TOO_MANY: the chosen layers hold more than {max} lines; choose fewer layers"));
     }
@@ -913,6 +956,46 @@ pub fn export_plan_lines(app: &mut CadApp, p: &Value) -> Result<Value, String> {
     }
     std::fs::write(&path, &bytes).map_err(|e| format!("failed to write bundle file {path}: {e}"))?;
     Ok(json!({ "curveCount": count, "bundleFilePath": path, "bundleSizeBytes": bytes.len() }))
+}
+
+/// `import-topo-dxf` {dxfFilePath, targetDocumentPath | targetDocumentName}: a DXF Studio wrote
+/// (a plan tool's result) into the drawing it was made for, as one undo step; `polylines`, `layers`.
+pub fn import_topo_dxf(app: &mut CadApp, p: &Value) -> Result<Value, String> {
+    let path = p.get("dxfFilePath").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("import-topo-dxf needs `dxfFilePath`")?.to_string();
+    if !std::path::Path::new(&path).is_file() {
+        return Err(format!("no DXF at {path}"));
+    }
+    // The drawing it was made for must be the one open, as the AutoCAD plugin checks.
+    let shown = document_name(app);
+    let (open_name, open_path) = app
+        .session
+        .state()
+        .map(|s| (shown.unwrap_or_else(|| s.title.clone()), s.path.clone()))
+        .map_err(|e| e.to_string())?;
+    if let Some(want) = p.get("targetDocumentPath").and_then(Value::as_str).filter(|w| !w.is_empty())
+        && open_path.as_deref().is_none_or(|have| !have.eq_ignore_ascii_case(want))
+    {
+        return Err(format!("DOCUMENT_CHANGED: this was made for {want}; PAULGA CAD shows {open_name}"));
+    }
+    if let Some(want) = p.get("targetDocumentName").and_then(Value::as_str).filter(|w| !w.is_empty())
+        && !open_name.eq_ignore_ascii_case(want)
+    {
+        return Err(format!("DOCUMENT_CHANGED: this was made for {want}; PAULGA CAD shows {open_name}"));
+    }
+    app.run("undo", json!({ "mode": "begin" }))?;
+    let imported = app.run("import", json!({ "path": path }));
+    app.run("undo", json!({ "mode": "end" }))?;
+    let imported = imported?;
+    let handles: Vec<Handle> = imported.get("handles").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter_map(Handle::parse_hex).collect();
+    let polylines = app.session.doc().map_or(0, |d| {
+        handles.iter().filter_map(|h| d.entity(*h)).filter(|e| matches!(e.kind, EntityKind::LwPolyline(_) | EntityKind::Polyline3d(_))).count()
+    });
+    let layers = match imported.get("layers") {
+        Some(Value::Array(list)) => list.len() as u64,
+        Some(v) => v.as_u64().unwrap_or(0),
+        None => 0,
+    };
+    Ok(json!({ "polylines": polylines, "layers": layers, "imported": imported.get("imported").cloned().unwrap_or(json!(handles.len())) }))
 }
 
 #[cfg(test)]
