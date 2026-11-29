@@ -87,7 +87,83 @@ pub const TOOLS: &[Tool] = &[
             ("crossing", "boolean", "With `window`: objects that touch it (default) or lie inside it (false)."),
             ("limit", "integer", "Page size (default 200, at most 5000)."),
             ("offset", "integer", "Objects to skip."),
+            ("boundsMinX", "number", "With boundsMinY/MaxX/MaxY: a box in millimetres (PAULGA Studio's drawing tools; answers `rows` as the AutoCAD plugin does)."),
+            ("boundsMinY", "number", "See boundsMinX."),
+            ("boundsMaxX", "number", "See boundsMinX."),
+            ("boundsMaxY", "number", "See boundsMinX."),
+            ("boundsMode", "string", "`inside` (default) or `intersects`."),
+            ("types", "array", "Only these types, in the AutoCAD plugin's words (Line, Polyline, Arc, Circle, BlockReference, Text, MText, Dimension…)."),
+            ("layers", "array", "Only these layers."),
+            ("spaceMode", "string", "`model` (default) or `paper` (the open layout)."),
         ],
+    ),
+    read(
+        "capture-drawing-vector",
+        "data",
+        "Geometry records of exact handles (`scope: handles`) or of the space, in drawing units, as the AutoCAD plugin writes them: line, polyline, circle, arc, block_reference, dimension, text, mtext.",
+        &[
+            ("scope", "string", "`handles` (the given handles) or `current_view` (the space)."),
+            ("handles", "array", "Object handles, at most 5000."),
+            ("maxEntities", "integer", "Most records for a space read (default 2000)."),
+        ],
+    ),
+    read(
+        "export-plan-lines",
+        "data",
+        "Model space's lines, polylines, arcs, circles, ellipses and splines on `layers` (into blocks too, layer 0 inside a block taking the reference's layer) written to `bundleFilePath` as a mesh bundle in millimetres, as the AutoCAD plugin's tool does.",
+        &[
+            ("layers", "array", "Layer names."),
+            ("bundleFilePath", "string", "Where PAULGA Studio wants the bundle."),
+            ("maxCurves", "integer", "Most lines (default 250,000); more fails with PLAN_LINES_TOO_MANY."),
+        ],
+    ),
+    change(
+        "create-layer",
+        "layer",
+        "low",
+        "Make a layer if it is missing (`created`), in ACI `colorIndex`, as the AutoCAD plugin's tool does.",
+        &[("name", "string", "Layer name."), ("colorIndex", "integer", "ACI colour 1..255.")],
+    ),
+    change(
+        "ensure-layer",
+        "layer",
+        "low",
+        "Make a layer if it is missing (`created`).",
+        &[("layerName", "string", "Layer name."), ("category", "string", "What the layer is for (kept for the AutoCAD plugin's shape).")],
+    ),
+    change(
+        "change-layer-color",
+        "layer",
+        "low",
+        "Set the ACI colour of layers.",
+        &[("layers", "array", "Layer names."), ("colorIndex", "integer", "ACI colour 1..255.")],
+    ),
+    change(
+        "create-polyline",
+        "draw",
+        "medium",
+        "Draw one polyline from millimetre points on a layer; answers its handle in `handles`.",
+        &[("pointsMm", "array", "[{x, y, z?}] in millimetres."), ("closed", "boolean", "Closed polyline."), ("layerName", "string", "An existing layer.")],
+    ),
+    change(
+        "create-polylines",
+        "draw",
+        "medium",
+        "Draw up to 5,000 polylines (200,000 vertices) on a layer as one undo step; answers their handles in order.",
+        &[("polylines", "array", "[{pointsMm, closed, bulges?}]"), ("layerName", "string", "An existing layer.")],
+    ),
+    change(
+        "delete-objects",
+        "modify",
+        "medium",
+        "Erase objects by handle; answers `deleted`, `deletedIds` and the `missingIds` already gone.",
+        &[("ids", "array", "Object handles.")],
+    ),
+    read(
+        "query-layers",
+        "layer",
+        "The drawing's layers as the AutoCAD plugin lists them: `items[]` {kind: layer, name, on, frozen, locked, colorHex, linetype, objectCount?}.",
+        &[("counts", "boolean", "Also count each layer's model-space objects.")],
     ),
     read(
         "query-buckets",
@@ -124,6 +200,20 @@ pub const TOOLS: &[Tool] = &[
         "low",
         "Zoom to the given objects, or to the whole drawing. Returns the view it left.",
         &[("ids", "array", "Object handles; without them the whole drawing is framed.")],
+    ),
+    change(
+        "zoom-to-objects",
+        "view",
+        "low",
+        "Frame a box in millimetres (boundsMinX/MinY/MaxX/MaxY, paddingPct) or the given handles, as the AutoCAD plugin's tool does.",
+        &[
+            ("boundsMinX", "number", "Box in millimetres, with boundsMinY/MaxX/MaxY."),
+            ("boundsMinY", "number", "See boundsMinX."),
+            ("boundsMaxX", "number", "See boundsMinX."),
+            ("boundsMaxY", "number", "See boundsMinX."),
+            ("paddingPct", "number", "Margin around the box, percent (default 5)."),
+            ("handles", "array", "Object handles instead of a box."),
+        ],
     ),
     change(
         "select",
@@ -288,6 +378,10 @@ pub fn capabilities() -> Value {
         "cadVersion": cadcraft_engine::build_version(),
         "units": "drawing units",
         "supportsDocumentFence": true,
+        // capture-drawing-vector reads exact handles (dwg_compat.rs): Studio's change checks read by handle.
+        "captureHandleScopeMaxHandles": super::dwg_compat::MAX_CAPTURE_HANDLES,
+        // Every tool checks `expectedRuntimeDocumentId` before it runs (`call`).
+        "documentFenceToolNames": TOOLS.iter().map(|tool| tool.name).collect::<Vec<_>>(),
         // get-selection writes Studio's selection id file and export-selected-mesh reads it (ids_file.rs).
         "selectionIdsFileVersion": 1,
         "operations": operations,
@@ -339,7 +433,18 @@ fn run(app: &mut CadApp, ctx: &egui::Context, name: &str, p: &Value) -> Result<V
         "inspect-drawing" => app.run("drawing.inspect", p.clone()),
         "find-text" => app.run("texts", p.clone()),
         "get-selection" => selection(app, p),
+        "query-entities" if super::dwg_compat::wants_rows(p) => super::dwg_compat::query_entities(app, p),
         "query-entities" => entities(app, p),
+        "capture-drawing-vector" => super::dwg_compat::capture_drawing_vector(app, p),
+        "query-layers" => super::dwg_compat::query_layers(app, p),
+        "zoom-to-objects" => super::dwg_compat::zoom_to_objects(app, p),
+        "export-plan-lines" => super::dwg_compat::export_plan_lines(app, p),
+        "create-layer" => super::dwg_compat::create_layer(app, p),
+        "ensure-layer" => super::dwg_compat::ensure_layer(app, p),
+        "change-layer-color" => super::dwg_compat::change_layer_color(app, p),
+        "create-polyline" => super::dwg_compat::create_polyline(app, p),
+        "create-polylines" => super::dwg_compat::create_polylines(app, p),
+        "delete-objects" => super::dwg_compat::delete_objects(app, p),
         "query-buckets" => buckets(app, p),
         "list-commands" => Ok(commands(app, p)),
         "capture-view" => capture(app, ctx, p),
@@ -504,7 +609,8 @@ fn selection(app: &mut CadApp, p: &Value) -> Result<Value, String> {
     }
     let ids = app.session.summary().get("selection").cloned().unwrap_or_else(|| json!([]));
     let count = ids.as_array().map_or(0, Vec::len);
-    let mut out = json!({ "selectedIds": ids, "selectedCount": count });
+    let (items, mm) = super::dwg_compat::selection_items(app)?;
+    let mut out = json!({ "selectedIds": ids, "selectedCount": count, "items": items, "truncated": false, "unitToMmScale": mm });
     if p.get("geometry").and_then(Value::as_bool) == Some(true) && count > 0 {
         let found = app.run("entities", json!({ "selected": true, "limit": page(p) }))?;
         out["entities"] = found.get("entities").cloned().unwrap_or_else(|| json!([]));
