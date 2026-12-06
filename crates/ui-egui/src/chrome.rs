@@ -96,15 +96,6 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
             let studio = (room - studio_w - STUDIO_GAP >= MORE_WIDTH)
                 .then(|| Rect::from_min_size(pos2(row.right() - 12.0 - studio_w, row.center().y - 11.0), vec2(studio_w, 22.0)));
             let available = if studio.is_some() { room - studio_w - STUDIO_GAP } else { room };
-            if let Some(br) = studio {
-                let resp = ui.interact(br, ui.scope_id().with("tb_studio"), Sense::click());
-                ui.painter().rect_filled(br, 3.0, if resp.hovered() { t.control_hover } else { t.control });
-                ui.painter().galley(pos2(br.left() + 8.0, br.center().y - studio_text.size().y / 2.0), studio_text, t.text);
-                icons::describe_control(ui, &resp, "PAULGA Studio", None, false);
-                if resp.on_hover_text(crate::tl!("Show PAULGA Studio, or start it")).clicked() {
-                    crate::studio::open(app, ui.ctx());
-                }
-            }
             let items: Vec<_> = widths.iter().enumerate().map(|(i, w)| FitItem::new(*w, i as u16, FitKeep::Free)).collect();
             let fit = craft_behavior::fit::fit_items(&items, available, 24.0, 24.0, MORE_WIDTH);
             if !fit.overflow.is_empty() && available < MORE_WIDTH {
@@ -176,6 +167,16 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                     }
                 });
                 response.on_hover_text(crate::tl!("More toolbar commands"));
+            }
+            // Made after the tool groups, so Tab reaches it after them, as it sits at the row's end.
+            if let Some(br) = studio {
+                let resp = ui.interact(br, ui.scope_id().with("tb_studio"), Sense::click());
+                ui.painter().rect_filled(br, 3.0, if resp.hovered() { t.control_hover } else { t.control });
+                ui.painter().galley(pos2(br.left() + 8.0, br.center().y - studio_text.size().y / 2.0), studio_text, t.text);
+                icons::describe_control(ui, &resp, "PAULGA Studio", None, false);
+                if resp.on_hover_text(crate::tl!("Show PAULGA Studio, or start it")).clicked() {
+                    crate::studio::open(app, ui.ctx());
+                }
             }
             if let Some(c) = clicked {
                 app.start(c);
