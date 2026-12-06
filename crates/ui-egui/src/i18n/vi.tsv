@@ -1492,6 +1492,8 @@ menu	Modify	Hiệu chỉnh
 	Ctrl+Enter to apply	Ctrl+Enter để áp dụng
 	Edit Text	Sửa chữ
 	The drawing changed. Close the window and open it again.	Bản vẽ đã thay đổi. Đóng cửa sổ và mở lại.
+	Use system title bar	Dùng thanh tiêu đề của hệ thống
+	Show a basic title bar for the window buttons above PAULGA CAD's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Hiện một thanh tiêu đề đơn giản cho các nút cửa sổ phía trên thanh của PAULGA CAD. GNOME không vẽ thanh tiêu đề cho ứng dụng, nên thanh này không theo chủ đề của nó.
 # Phase 1 of craft-i18n#401: the strings the translation_gaps report listed as missing for vi.
 # Dimension Style Manager (DIMSTYLE)
 	<style overrides>	<ghi đè kiểu>
@@ -1687,15 +1689,15 @@ menu	Modify	Hiệu chỉnh
 	Rows	Hàng
 	Select objects first	Hãy chọn đối tượng trước
 # Keyboard shortcuts
-	A shortcut you give wins over CADCraft's own. Changes apply at once and are kept for next time.	Phím tắt bạn đặt sẽ được ưu tiên hơn phím tắt sẵn có của CADCraft. Thay đổi có hiệu lực ngay và được giữ lại cho lần sau.
-	Back to CADCraft's shortcut	Trở về phím tắt của CADCraft
+	A shortcut you give wins over PAULGA CAD's own. Changes apply at once and are kept for next time.	Phím tắt bạn đặt sẽ được ưu tiên hơn phím tắt sẵn có của PAULGA CAD. Thay đổi có hiệu lực ngay và được giữ lại cho lần sau.
+	Back to PAULGA CAD's shortcut	Trở về phím tắt của PAULGA CAD
 	Keyboard Shortcuts	Phím tắt
 	Keyboard Shortcuts...	Phím tắt...
 	Needs Ctrl, Alt or a function key	Cần Ctrl, Alt hoặc một phím chức năng
 	Press the keys	Nhấn tổ hợp phím
 	Replaces the shortcut of {commands}	Thay phím tắt của {commands}
 # Right-click customization and update check (Options)
-	Check for updates when CADCraft starts	Kiểm tra cập nhật khi CADCraft khởi động
+	Check for updates when PAULGA CAD starts	Kiểm tra cập nhật khi PAULGA CAD khởi động
 	Command Mode	Chế độ lệnh
 	Default Mode	Chế độ mặc định
 	Edit Mode	Chế độ chỉnh sửa
@@ -1712,7 +1714,7 @@ menu	Modify	Hiệu chỉnh
 	Shortcut Menu: enabled when command options are present	Menu ngữ cảnh: bật khi lệnh có tùy chọn
 	Turn on time-sensitive right-click	Bật nhấp phải theo thời gian
 	Turned off, a right-click while a command runs does what Right-Click Customization sets for Command mode.	Khi tắt, nhấp phải trong lúc lệnh đang chạy sẽ làm theo thiết lập Chế độ lệnh trong Tùy chỉnh nhấp phải.
-	Turned off, CADCraft never offers an update on its own; Help ▸ Check for Updates… still looks.	Khi tắt, CADCraft không tự đề xuất cập nhật; Trợ giúp ▸ Kiểm tra cập nhật… vẫn kiểm tra được.
+	Turned off, PAULGA CAD never offers an update on its own; Help ▸ Check for Updates… still looks.	Khi tắt, PAULGA CAD không tự đề xuất cập nhật; Trợ giúp ▸ Kiểm tra cập nhật… vẫn kiểm tra được.
 	While a command runs, a quick click is Enter and a longer click opens the shortcut menu.	Khi lệnh đang chạy, nhấp nhanh là Enter, nhấp lâu hơn sẽ mở menu ngữ cảnh.
 	While a command runs:	Khi lệnh đang chạy:
 	With no command running, a quick click repeats the last command or runs what was typed.	Khi không có lệnh nào đang chạy, nhấp nhanh sẽ lặp lại lệnh trước hoặc chạy nội dung đã nhập.
@@ -1726,7 +1728,7 @@ menu	Modify	Hiệu chỉnh
 	World	Thế giới
 	Z	Z
 # Command aliases (ALIASEDIT)
-	Aliases are saved in your CADCraft profile and survive restarts.	Bí danh được lưu trong hồ sơ CADCraft của bạn và vẫn còn sau khi khởi động lại.
+	Aliases are saved in your PAULGA CAD profile and survive restarts.	Bí danh được lưu trong hồ sơ PAULGA CAD của bạn và vẫn còn sau khi khởi động lại.
 	Import and replace	Nhập và thay thế
 	Import: there is no file dialog here; run ALIASEDIT with the file's contents using its text parameter.	Nhập: ở đây không có hộp thoại chọn tệp; hãy chạy ALIASEDIT với nội dung của tệp qua tham số text.
 	Importing a file replaces your {n} aliases, and any changes not applied yet.	Nhập một tệp sẽ thay thế {n} bí danh của bạn và mọi thay đổi chưa áp dụng.
