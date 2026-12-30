@@ -294,7 +294,7 @@ pub const TOOLS: &[Tool] = &[
         "Run a multi-line AutoCAD `.scr` command script (one or more inputs per line) or JSON `steps` array.",
         &[
             ("text", "string", "Multi-line `.scr` command text."),
-            ("steps", "array", "Alternative: array of `{command, params}` objects."),
+            ("steps", "array", "Alternative: array of at most 100 `{command, params}` objects."),
         ],
     ),
     change(
@@ -353,6 +353,8 @@ const MAX_AUTHORIZATION_MS: u64 = 5 * 60 * 1000;
 
 const DEFAULT_PAGE: u64 = 200;
 const MAX_PAGE: u64 = 5000;
+/// The most `steps` one `run-batch` runs.
+const MAX_STEPS: usize = 100;
 
 pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
@@ -493,8 +495,12 @@ fn save_document(app: &mut CadApp, ctx: &egui::Context, p: &Value) -> Result<Val
 
 fn run_batch(app: &mut CadApp, ctx: &egui::Context, p: &Value) -> Result<Value, String> {
     if let Some(steps) = p.get("steps").and_then(Value::as_array) {
+        // Refused before anything runs: the steps past a cut would be left out unsaid.
+        if steps.len() > MAX_STEPS {
+            return Err(format!("run-batch takes at most {MAX_STEPS} `steps`, not {}; nothing was run", steps.len()));
+        }
         let mut results = Vec::new();
-        for (idx, step) in steps.iter().take(100).enumerate() {
+        for (idx, step) in steps.iter().enumerate() {
             match run_command(app, step) {
                 Ok(res) => results.push(res),
                 Err(error) => return Ok(json!({ "completed": idx, "failed": { "step": idx, "error": error }, "results": results })),
@@ -1230,5 +1236,37 @@ mod tests {
         assert_eq!(text["text"], "STAIR B");
         assert_eq!((text["position"]["x"].clone(), text["position"]["y"].clone()), (json!(120.0), json!(40.0)));
         assert!((text["rotation"].as_f64().unwrap() - std::f64::consts::FRAC_PI_2).abs() < 1e-9, "{text}");
+    }
+
+    // `layer.set` has no `current` and `point` takes `at`: every received object went on the layer
+    // that was current, and no point came in.
+    #[test]
+    fn received_objects_go_on_their_own_layers_and_points_come_in() {
+        let mut dst = app();
+        let bundle = json!({
+            "schemaVersion": "3.1", "units": "mm",
+            "curves": [{ "layerName": "WALLS", "points": [0,0,0, 10,0,0] }, { "layerName": "Site::Kerb", "points": [0,5,0, 10,5,0] }],
+            "points": [{ "layerName": "SURVEY", "position": { "x": 3.0, "y": 4.0, "z": 0 } }],
+            "texts": [{ "layerName": "0", "text": "A", "position": { "x": 0, "y": 0, "z": 0 }, "height": 1 }],
+        });
+        let imported = tool(&mut dst, "import-mesh-bundle", json!({ "bundle": bundle })).unwrap();
+        assert_eq!((imported["pointCount"].clone(), imported["skipped"]["count"].clone()), (json!(1), json!(0)), "{imported}");
+        let on = |app: &mut CadApp, layer: &str| tool(app, "query-entities", json!({ "layer": layer })).unwrap()["count"].clone();
+        for layer in ["WALLS", "SURVEY", "Site__Kerb", "0"] {
+            assert_eq!(on(&mut dst, layer), 1, "{layer}");
+        }
+        assert_eq!(dst.session.doc().unwrap().header.str("CLAYER", "0"), "0", "the current layer is left as it was");
+        tool(&mut dst, "import-mesh-bundle", json!({ "bundle": bundle, "targetLayer": "FROM STUDIO" })).unwrap();
+        assert_eq!(on(&mut dst, "FROM STUDIO"), 4);
+    }
+
+    #[test]
+    fn the_whole_command_catalog_fits_one_answer_and_a_long_batch_is_refused_not_cut() {
+        let mut app = app();
+        let listed = tool(&mut app, "list-commands", json!({ "limit": 1_000_000 })).unwrap();
+        assert_eq!(listed["returned"], listed["count"]);
+        let step = json!({ "command": "point", "params": { "at": [0, 0] } });
+        assert!(tool(&mut app, "run-batch", json!({ "steps": vec![step; MAX_STEPS + 1] })).is_err());
+        assert_eq!(tool(&mut app, "query-entities", json!({})).unwrap()["count"], 0);
     }
 }

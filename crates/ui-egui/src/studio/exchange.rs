@@ -531,17 +531,18 @@ fn parse_point_2d(val: &Value) -> Option<[f64; 2]> {
     None
 }
 
-fn ensure_layer(app: &mut CadApp, known: &mut HashSet<String>, name: &str) {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return;
+/// Make `name` the current layer, creating it if it is missing. Characters no layer name may hold
+/// (Rhino's `Parent::Child`) become `_`; a name that still can't be used means layer 0, never the
+/// layer the object before went on.
+fn use_layer(app: &mut CadApp, known: &mut HashSet<String>, name: &str) {
+    let name: String = name.trim().chars().map(|c| if c.is_control() || "<>/\\\":;?*|,=`".contains(c) { '_' } else { c }).collect();
+    let name = if name.is_empty() { "0" } else { name.as_str() };
+    if known.insert(name.to_lowercase()) {
+        let _ = app.run("layer.new", json!({ "name": name }));
     }
-    let key = trimmed.to_ascii_lowercase();
-    if !known.contains(&key) {
-        let _ = app.run("layer.new", json!({ "name": trimmed }));
-        known.insert(key);
+    if app.run("layer.current", json!({ "name": name })).is_err() {
+        let _ = app.run("layer.current", json!({ "name": "0" }));
     }
-    let _ = app.run("layer.set", json!({ "name": trimmed, "current": true }));
 }
 
 pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> {
@@ -554,7 +555,7 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
         .and_then(|v| v.get("layers").and_then(Value::as_array).cloned())
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|l| l.get("name").and_then(Value::as_str).map(|s| s.to_ascii_lowercase()))
+        .filter_map(|l| l.get("name").and_then(Value::as_str).map(str::to_lowercase))
         .collect();
 
     let prev_layer = app
@@ -579,7 +580,7 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
             for curve in curves {
                 given += 1;
                 let layer = target_layer.or_else(|| curve.get("layerName").and_then(Value::as_str)).unwrap_or("0");
-                ensure_layer(app, &mut known_layers, layer);
+                use_layer(app, &mut known_layers, layer);
 
                 let kind = curve.get("type").and_then(Value::as_str).unwrap_or("polyline");
                 if kind == "circle"
@@ -617,7 +618,7 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
             for mesh in meshes {
                 given += 1;
                 let layer = target_layer.or_else(|| mesh.get("layerName").and_then(Value::as_str)).unwrap_or("0");
-                ensure_layer(app, &mut known_layers, layer);
+                use_layer(app, &mut known_layers, layer);
 
                 let (Some(verts_arr), Some(idx_arr)) =
                     (mesh.get("vertices").and_then(Value::as_array), mesh_faces(mesh))
@@ -659,9 +660,9 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
             for pt in points {
                 given += 1;
                 let layer = target_layer.or_else(|| pt.get("layerName").and_then(Value::as_str)).unwrap_or("0");
-                ensure_layer(app, &mut known_layers, layer);
+                use_layer(app, &mut known_layers, layer);
                 match pt.get("position").and_then(parse_point_2d) {
-                    Some(pos) if app.run("point", json!({ "point": pos })).is_ok() => point_count += 1,
+                    Some(pos) if app.run("point", json!({ "at": pos })).is_ok() => point_count += 1,
                     Some(_) => failed += 1,
                     None => empty += 1,
                 }
@@ -672,7 +673,7 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
             for txt in texts {
                 given += 1;
                 let layer = target_layer.or_else(|| txt.get("layerName").and_then(Value::as_str)).unwrap_or("0");
-                ensure_layer(app, &mut known_layers, layer);
+                use_layer(app, &mut known_layers, layer);
                 let content = txt.get("text").and_then(Value::as_str).unwrap_or("");
                 let Some(pos) = txt.get("position").and_then(parse_point_2d).filter(|_| !content.is_empty()) else {
                     empty += 1;
@@ -692,7 +693,7 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
     }
 
     if let Some(prev) = prev_layer {
-        let _ = app.run("layer.set", json!({ "name": prev, "current": true }));
+        let _ = app.run("layer.current", json!({ "name": prev }));
     }
     app.run("undo", json!({ "mode": "end" }))?;
 
