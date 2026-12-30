@@ -503,7 +503,9 @@ fn parse_curve_points(val: &Value) -> Vec<[f64; 2]> {
     // Flat [x0, y0, z0, x1, y1, z1, ...]
     if arr[0].is_number() {
         return arr
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter_map(|c| Some([c[0].as_f64()?, c[1].as_f64()?]))
             .collect();
     }
@@ -588,11 +590,10 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
                         curve.get("center").and_then(parse_point_2d),
                         curve.get("radius").and_then(Value::as_f64).filter(|r| *r > 1e-9),
                     )
+                    && app.run("circle", json!({ "center": center, "radius": radius })).is_ok()
                 {
-                    if app.run("circle", json!({ "center": center, "radius": radius })).is_ok() {
-                        curve_count += 1;
-                        continue;
-                    }
+                    curve_count += 1;
+                    continue;
                 }
 
                 let pts = curve.get("points").map(parse_curve_points).unwrap_or_default();
@@ -627,12 +628,14 @@ pub fn import_mesh_bundle(app: &mut CadApp, p: &Value) -> Result<Value, String> 
                     continue;
                 };
                 let verts: Vec<[f64; 2]> = verts_arr
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .filter_map(|c| Some([c[0].as_f64()?, c[1].as_f64()?]))
                     .collect();
                 let indices: Vec<usize> = idx_arr.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect();
                 let (mut drawn, mut refused) = (0usize, 0usize);
-                for tri in indices.chunks_exact(3).take(MAX_MESH_TRIANGLES) {
+                for tri in indices.as_chunks::<3>().0.iter().take(MAX_MESH_TRIANGLES) {
                     let (Some(&a), Some(&b), Some(&c)) = (verts.get(tri[0]), verts.get(tri[1]), verts.get(tri[2])) else {
                         continue;
                     };
