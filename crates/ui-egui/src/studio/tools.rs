@@ -547,7 +547,11 @@ pub fn authorize(request: &Value, open: Option<&str>, now_unix_ms: u64) -> Resul
 /// The one folder a script may read and write: `%APPDATA%\@paulga\paulga-cad\scripts`.
 fn scripts_folder() -> Result<std::path::PathBuf, String> {
     let unavailable = |why: String| format!("SCRIPT_SANDBOX_UNAVAILABLE: {why}; the script was not run");
-    let root = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).ok_or_else(|| unavailable("APPDATA is not set".into()))?;
+    let root = std::env::var_os("APPDATA").filter(|v| !v.is_empty());
+    // The tests also run on systems without APPDATA (only the Windows app has the connection).
+    #[cfg(test)]
+    let root = root.or_else(|| Some(std::env::temp_dir().join(format!("paulga-scripts-{}", std::process::id())).into_os_string()));
+    let root = root.ok_or_else(|| unavailable("APPDATA is not set".into()))?;
     let folder = std::path::PathBuf::from(root).join("@paulga").join("paulga-cad").join("scripts");
     std::fs::create_dir_all(&folder).map_err(|e| unavailable(format!("{}: {e}", folder.display())))?;
     Ok(folder)

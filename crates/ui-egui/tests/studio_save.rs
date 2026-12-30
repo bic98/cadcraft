@@ -17,6 +17,8 @@ fn tool(app: &mut CadApp, name: &str, parameters: Value) -> Result<Value, String
 }
 
 fn app() -> CadApp {
+    // The files here are this test's own; the app converts DWG in a worker process.
+    cadcraft_io::dwg_worker::allow_in_process();
     set_io(IoHooks {
         read: |bytes, name| cadcraft_io::read(bytes, name).map_err(|e| e.to_string()),
         write: |drawing, name| cadcraft_io::write(drawing, name).map_err(|e| e.to_string()),
