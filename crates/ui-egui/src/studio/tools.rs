@@ -263,8 +263,8 @@ pub const TOOLS: &[Tool] = &[
         "save-document",
         "document",
         "medium",
-        "Save the drawing (DXF/DWG) or export to SVG/PNG/PDF by extension.",
-        &[("path", "string", "Destination file path.")],
+        "Save the drawing (DXF/DWG), or export it to SVG, PNG, JPEG or PDF by the path's extension. An export leaves the drawing where it is saved.",
+        &[("path", "string", "Destination file path (default: the drawing's own file).")],
     ),
     change(
         "place-image",
@@ -467,7 +467,7 @@ fn run(app: &mut CadApp, ctx: &egui::Context, name: &str, p: &Value) -> Result<V
         "apply-layer-visibility" => layer_visibility(app, p),
         "new-drawing" => app.run("new", p.clone()),
         "open-document" => crate::control::call(app, ctx, "app.open", p.clone()),
-        "save-document" => crate::control::call(app, ctx, "app.save", p.clone()),
+        "save-document" => save_document(app, ctx, p),
         "place-image" => app.run("imageattach", p.clone()),
         "command-line" => crate::control::call(app, ctx, "cmdline.input", p.clone()),
         "run-batch" => run_batch(app, ctx, p),
@@ -480,6 +480,15 @@ fn run(app: &mut CadApp, ctx: &egui::Context, name: &str, p: &Value) -> Result<V
         "execute-script" => script(app, p),
         other => Err(format!("UNSUPPORTED_TOOL: {other}")),
     }
+}
+
+/// Saves the drawing, or exports it when `path` names a picture or a PDF.
+fn save_document(app: &mut CadApp, ctx: &egui::Context, p: &Value) -> Result<Value, String> {
+    let extension = p.get("path").and_then(Value::as_str).and_then(|path| std::path::Path::new(path).extension()?.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ["svg", "png", "jpg", "jpeg", "pdf"].contains(&extension.as_str()) {
+        return app.run("export", p.clone());
+    }
+    crate::control::call(app, ctx, "app.save", p.clone())
 }
 
 fn run_batch(app: &mut CadApp, ctx: &egui::Context, p: &Value) -> Result<Value, String> {

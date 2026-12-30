@@ -267,6 +267,7 @@
 	Drawing Template (DWT)	Ritningsmall (DWT)
 	Drawing Utilities	Ritningsverktyg
 	Drawings (DWG, DXF)	Ritningar (DWG, DXF)
+	Raster images (PNG, JPEG, BMP, TIFF)	Rasterbilder (PNG, JPEG, BMP, TIFF)
 	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Ritningar som ännu saknar fil sparas i standardversionen. 0 minuter stänger av automatiskt sparande.
 	Dynamic	Dynamisk
 	Dynamic Dimensions	Dynamiska mått
@@ -1449,6 +1450,8 @@ menu	Modify	Ändra
 	Check for Updates…	Sök efter uppdateringar…
 	PAULGA CAD is up to date.	PAULGA CAD är uppdaterat.
 	Could not check for updates.	Det gick inte att söka efter uppdateringar.
+	Check for Updates	Sök efter uppdateringar
+	Release updates are disabled for this development build.	Versionsuppdateringar är inaktiverade för det här utvecklingsbygget.
 	Add a drawing file as a block library	Lägg till en ritningsfil som blockbibliotek
 	Add a folder of drawings or a drawing file to use its blocks.	Lägg till en mapp med ritningar eller en ritningsfil för att använda dess block.
 	Block Libraries	Blockbibliotek
@@ -1521,10 +1524,10 @@ menu	Modify	Ändra
 	Clip Xref	Beskär xref
 	Xref	Xref
 	Xref Clip Frame	Beskärningsram för xref
-	A shortcut you give wins over PAULGA CAD's own. Changes apply at once and are kept for next time.	Ett kortkommando du anger går före CADCrafts eget. Ändringar gäller direkt och sparas till nästa gång.
+	A shortcut you give wins over PAULGA CAD's own. Changes apply at once and are kept for next time.	Ett kortkommando du anger går före PAULGA CADs eget. Ändringar gäller direkt och sparas till nästa gång.
 	Alias files (PGP)	Aliasfiler (PGP)
 	Aliases are saved in your PAULGA CAD profile and survive restarts.	Alias sparas i din PAULGA CAD-profil och finns kvar efter omstart.
-	Back to PAULGA CAD's shortcut	Tillbaka till CADCrafts kortkommando
+	Back to PAULGA CAD's shortcut	Tillbaka till PAULGA CADs kortkommando
 	Command Mode	Kommandoläge
 	Default Mode	Standardläge
 	Edit Mode	Redigeringsläge
@@ -2221,3 +2224,7 @@ menu	Modify	Ändra
 	Zero suppression	Nollundertryckning
 	{count} differences	{count} skillnader
 	{property}: that value can't be used here.	{property}: det värdet kan inte användas här.
+	Drawing list	Ritningslista
+	Scroll tabs left	Bläddra flikar åt vänster
+	Scroll tabs right	Bläddra flikar åt höger
+	Exit	Avsluta
